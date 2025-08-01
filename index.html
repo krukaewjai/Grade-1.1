@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>แบบฝึกหัดบวกเลขจับเวลา</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.7.77/Tone.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;700&display=swap" rel="stylesheet">
+    <!-- Chosen Palette: Warm Neutrals -->
+    <!-- Application Structure Plan: The application is designed as a single-view interactive quiz. This structure turns a static worksheet into an engaging, game-like experience. It features one question at a time to maintain focus, provides immediate feedback for effective learning, and includes a progress bar and scoring to motivate the user. A final summary screen provides a sense of accomplishment and an option to restart. This task-oriented approach is more user-friendly and effective for learning than a simple static list. -->
+    <!-- Visualization & Content Choices: Report Info: 2-digit addition problems -> Goal: Test knowledge under time pressure -> Presentation: Interactive quiz card with vertical alignment and a countdown timer -> Interaction: User input, score deduction on error, and a 60-second time limit -> Justification: The timer adds a layer of challenge and urgency. Score deduction for incorrect answers encourages careful thinking. These elements gamify the learning experience further, making it more engaging and competitive. -->
+    <!-- CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
+    <style>
+        body {
+            font-family: 'Sarabun', sans-serif;
+        }
+        .feedback-emoji {
+            transform: scale(0);
+            transition: transform 0.3s ease-in-out;
+        }
+        .feedback-emoji.show {
+            transform: scale(1);
+        }
+    </style>
+</head>
+<body class="bg-stone-50 text-stone-800 flex items-center justify-center min-h-screen p-4">
+
+    <div id="quiz-container" class="w-full max-w-md mx-auto bg-white rounded-2xl shadow-lg p-6 md:p-8 transition-all duration-500">
+        
+        <div id="quiz-header">
+            <h1 class="text-2xl md:text-3xl font-bold text-center text-amber-600 mb-2">แบบฝึกหัดบวกเลขจับเวลา</h1>
+            <p class="text-center text-stone-500 mb-6">ตอบคำถามให้ถูกต้องเพื่อทำคะแนน</p>
+        </div>
+
+        <div id="quiz-content">
+            <div class="mb-2">
+                <div class="flex justify-between mb-1 text-sm font-medium text-stone-600">
+                    <span id="score-text">คะแนน: 0</span>
+                    <span id="timer-text" class="text-red-600 font-bold">เวลา: 60</span>
+                </div>
+                <div class="w-full bg-stone-200 rounded-full h-2.5">
+                    <div id="progress-bar" class="bg-amber-500 h-2.5 rounded-full transition-all duration-500" style="width: 0%;"></div>
+                </div>
+                 <p id="progress-text" class="text-xs text-right text-stone-500 mt-1">ข้อ 1 / 10</p>
+            </div>
+
+            <div id="question-card" class="bg-stone-100 rounded-lg p-6 text-center my-4 min-h-[220px] flex flex-col justify-center">
+                <div id="vertical-addition" class="w-3/5 mx-auto">
+                    <p id="num1" class="text-5xl font-bold text-right"></p>
+                    <div class="flex justify-end items-center">
+                        <span class="text-4xl font-bold mr-4">+</span>
+                        <p id="num2" class="text-5xl font-bold text-right"></p>
+                    </div>
+                    <hr class="border-t-4 border-stone-800 mt-2">
+                </div>
+                <div id="feedback-emoji-container" class="text-6xl mt-4 h-16 flex items-center justify-center">
+                </div>
+            </div>
+    
+            <div class="flex flex-col sm:flex-row gap-3">
+                <input type="number" id="answer-input" class="w-full px-4 py-3 text-lg text-center border-2 border-stone-300 rounded-lg focus:ring-2 focus:ring-amber-500 focus:border-amber-500 transition" placeholder="ใส่คำตอบ">
+                <button id="check-btn" class="w-full sm:w-auto bg-amber-600 text-white font-bold px-8 py-3 rounded-lg hover:bg-amber-700 transition-all duration-300 shadow-md hover:shadow-lg">ตรวจคำตอบ</button>
+            </div>
+        </div>
+
+        <div id="completion-screen" class="hidden text-center">
+            <div id="completion-emoji" class="text-7xl mb-4"></div>
+            <h2 id="completion-title" class="text-2xl font-bold text-amber-600 mb-2"></h2>
+            <p id="completion-message" class="text-stone-600 mb-4"></p>
+            <div class="bg-stone-100 rounded-lg p-6 my-6">
+                <p class="text-lg text-stone-500">คะแนนสุดท้ายของคุณคือ</p>
+                <p id="final-score" class="text-5xl font-bold text-amber-600"></p>
+            </div>
+            <button id="restart-btn" class="w-full bg-amber-600 text-white font-bold px-8 py-3 rounded-lg hover:bg-amber-700 transition-all duration-300 shadow-md hover:shadow-lg">เริ่มใหม่</button>
+        </div>
+
+    </div>
+
+    <script>
+        let questions = [];
+        let currentQuestionIndex = 0;
+        let score = 0;
+        let synthsReady = false;
+        let timeLeft = 60;
+        let timerInterval = null;
+
+        const correctSynth = new Tone.Synth({ oscillator: { type: 'sine' }, envelope: { attack: 0.005, decay: 0.1, sustain: 0.3, release: 1 } }).toDestination();
+        const wrongSynth = new Tone.Synth({ oscillator: { type: 'triangle' }, envelope: { attack: 0.01, decay: 0.2, sustain: 0.1, release: 0.5 } }).toDestination();
+        const clickSynth = new Tone.MembraneSynth().toDestination();
+
+        document.body.addEventListener('click', async () => {
+            if (!synthsReady) {
+                await Tone.start();
+                synthsReady = true;
+            }
+        }, { once: true });
+
+        const num1Text = document.getElementById('num1');
+        const num2Text = document.getElementById('num2');
+        const answerInput = document.getElementById('answer-input');
+        const checkBtn = document.getElementById('check-btn');
+        const feedbackEmojiContainer = document.getElementById('feedback-emoji-container');
+        const progressBar = document.getElementById('progress-bar');
+        const progressText = document.getElementById('progress-text');
+        const scoreText = document.getElementById('score-text');
+        const timerText = document.getElementById('timer-text');
+
+        const quizContent = document.getElementById('quiz-content');
+        const completionScreen = document.getElementById('completion-screen');
+        const finalScoreText = document.getElementById('final-score');
+        const restartBtn = document.getElementById('restart-btn');
+        const completionEmoji = document.getElementById('completion-emoji');
+        const completionTitle = document.getElementById('completion-title');
+        const completionMessage = document.getElementById('completion-message');
+        const verticalAddition = document.getElementById('vertical-addition');
+
+        function generateQuestions() {
+            questions = [];
+            for (let i = 0; i < 10; i++) {
+                const num1 = Math.floor(Math.random() * 90) + 10;
+                const num2 = Math.floor(Math.random() * 90) + 10;
+                questions.push({ num1, num2, a: num1 + num2 });
+            }
+        }
+
+        function startTimer() {
+            timeLeft = 60;
+            timerText.textContent = `เวลา: ${timeLeft}`;
+            clearInterval(timerInterval);
+            timerInterval = setInterval(() => {
+                timeLeft--;
+                timerText.textContent = `เวลา: ${timeLeft}`;
+                if (timeLeft <= 0) {
+                    clearInterval(timerInterval);
+                    showCompletionScreen('timeup');
+                }
+            }, 1000);
+        }
+
+        function displayQuestion() {
+            if (currentQuestionIndex < questions.length) {
+                const question = questions[currentQuestionIndex];
+                num1Text.textContent = question.num1;
+                num2Text.textContent = question.num2;
+                answerInput.value = '';
+                feedbackEmojiContainer.innerHTML = '';
+                verticalAddition.style.display = 'block';
+                answerInput.disabled = false;
+                checkBtn.disabled = false;
+                updateProgress();
+                answerInput.focus();
+            } else {
+                showCompletionScreen('completed');
+            }
+        }
+
+        function updateProgress() {
+            const progressPercentage = ((currentQuestionIndex) / questions.length) * 100;
+            progressBar.style.width = `${progressPercentage}%`;
+            progressText.textContent = `ข้อ ${currentQuestionIndex + 1} / ${questions.length}`;
+            scoreText.textContent = `คะแนน: ${score}`;
+        }
+
+        function checkAnswer() {
+            if (synthsReady) clickSynth.triggerAttackRelease("C2", "8n");
+            const userAnswer = parseInt(answerInput.value, 10);
+            const correctAnswer = questions[currentQuestionIndex].a;
+
+            answerInput.disabled = true;
+            checkBtn.disabled = true;
+
+            if (!isNaN(userAnswer) && userAnswer === correctAnswer) {
+                score++;
+                showFeedback(true);
+                if (synthsReady) correctSynth.triggerAttackRelease("C5", "8n", Tone.now() + 0.1);
+                setTimeout(() => {
+                    currentQuestionIndex++;
+                    displayQuestion();
+                }, 1500);
+            } else {
+                if (score > 0) {
+                    score--;
+                }
+                showFeedback(false);
+                if (synthsReady) wrongSynth.triggerAttackRelease("G2", "8n", Tone.now() + 0.1);
+                setTimeout(() => {
+                    verticalAddition.style.display = 'block';
+                    feedbackEmojiContainer.innerHTML = '';
+                    answerInput.disabled = false;
+                    checkBtn.disabled = false;
+                    answerInput.focus();
+                    answerInput.select();
+                }, 1500);
+            }
+            updateProgress();
+        }
+
+        function showFeedback(isCorrect) {
+            verticalAddition.style.display = 'none';
+            const emoji = document.createElement('span');
+            emoji.textContent = isCorrect ? '😊' : '😭';
+            emoji.className = 'feedback-emoji';
+            feedbackEmojiContainer.innerHTML = '';
+            feedbackEmojiContainer.appendChild(emoji);
+            requestAnimationFrame(() => emoji.classList.add('show'));
+        }
+
+        function showCompletionScreen(reason = 'completed') {
+            clearInterval(timerInterval);
+            quizContent.classList.add('hidden');
+            completionScreen.classList.remove('hidden');
+            finalScoreText.textContent = `${score}`;
+
+            if (reason === 'timeup') {
+                completionEmoji.textContent = '⏱️';
+                completionTitle.textContent = 'หมดเวลา!';
+                completionMessage.textContent = 'น่าเสียดาย เวลาหมดก่อน'
+            } else {
+                completionMessage.textContent = 'คุณทำแบบทดสอบเสร็จแล้ว'
+                const passThreshold = 7;
+                if (score >= passThreshold) {
+                    completionEmoji.textContent = '🎉';
+                    completionTitle.textContent = 'เยี่ยมมาก!';
+                } else {
+                    completionEmoji.textContent = '💪';
+                    completionTitle.textContent = 'พยายามอีกหน่อยนะ!';
+                }
+            }
+            progressBar.style.width = `100%`;
+        }
+        
+        function startQuiz() {
+            clearInterval(timerInterval);
+            currentQuestionIndex = 0;
+            score = 0;
+            generateQuestions();
+            completionScreen.classList.add('hidden');
+            quizContent.classList.remove('hidden');
+            displayQuestion();
+            startTimer();
+        }
+
+        answerInput.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter' && !checkBtn.disabled) checkAnswer();
+        });
+
+        checkBtn.addEventListener('click', checkAnswer);
+        restartBtn.addEventListener('click', startQuiz);
+
+        startQuiz();
+    </script>
+</body>
+</html>
